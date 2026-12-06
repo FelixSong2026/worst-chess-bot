@@ -40,39 +40,8 @@ constexpr int kWhiteKingSide = 1;
 constexpr int kWhiteQueenSide = 2;
 constexpr int kBlackKingSide = 4;
 constexpr int kBlackQueenSide = 8;
-constexpr int kDefaultMoveTimeMs = 200;
-constexpr std::array<int, 4> kGameClockMs{60'000, 180'000, 300'000, 600'000};
-constexpr std::array<int, 4> kMoveTimeMs{200, 1'000, 2'000, 5'000};
+constexpr int kMoveTimeMs = 300;
 std::atomic<bool> gStopRequested{false};
-
-std::optional<int> clockTimeFromGo(const std::string& command) {
-    std::istringstream input(command);
-    std::string token;
-    int largestClock = -1;
-    while (input >> token) {
-        if (token != "wtime" && token != "btime") continue;
-        int clockMs = -1;
-        if (!(input >> clockMs)) break;
-        if (clockMs >= 0) largestClock = std::max(largestClock, clockMs);
-    }
-    if (largestClock < 0) return std::nullopt;
-    return largestClock;
-}
-
-int moveTimeForClock(int clockMs) {
-    std::size_t closest = 0;
-    long long closestDifference = std::llabs(
-        static_cast<long long>(clockMs) - kGameClockMs[closest]);
-    for (std::size_t index = 1; index < kGameClockMs.size(); ++index) {
-        const long long difference = std::llabs(
-            static_cast<long long>(clockMs) - kGameClockMs[index]);
-        if (difference < closestDifference) {
-            closest = index;
-            closestDifference = difference;
-        }
-    }
-    return kMoveTimeMs[closest];
-}
 
 bool isWhite(char piece) { return std::isupper(static_cast<unsigned char>(piece)); }
 bool isBlack(char piece) { return std::islower(static_cast<unsigned char>(piece)); }
@@ -536,7 +505,7 @@ public:
         waitFor("readyok");
     }
 
-    void analyze(const Board& board, const std::string& position, int moveTimeMs) {
+    void analyze(const Board& board, const std::string& position) {
         const std::vector<Move> legal = legalMoves(board);
         if (legal.empty()) {
             std::cout << "bestmove 0000\n" << std::flush;
@@ -545,7 +514,7 @@ public:
 
         send("setoption name MultiPV value " + std::to_string(legal.size()));
         send(position);
-        send(makeSearchCommand(legal, moveTimeMs));
+        send(makeSearchCommand(legal));
 
         using ScoresAtDepth = std::map<int, std::pair<int, std::string>>;
         std::map<int, ScoresAtDepth> scores;
@@ -676,10 +645,9 @@ private:
         }
     }
 
-    static std::string makeSearchCommand(const std::vector<Move>& legal,
-                                         int moveTimeMs) {
+    static std::string makeSearchCommand(const std::vector<Move>& legal) {
         std::ostringstream command;
-        command << "go movetime " << moveTimeMs << " searchmoves";
+        command << "go movetime " << kMoveTimeMs << " searchmoves";
         for (const Move& move : legal) command << ' ' << moveName(move);
         return command.str();
     }
@@ -769,7 +737,6 @@ void runUci(StockfishProcess& stockfish) {
     std::string position = "position startpos";
     std::thread searchThread;
     std::string line;
-    std::optional<int> selectedMoveTimeMs;
 
     const auto stopSearch = [&searchThread]() {
         if (searchThread.joinable()) {
@@ -792,20 +759,12 @@ void runUci(StockfishProcess& stockfish) {
         } else if (command == "go") {
             stopSearch();
             gStopRequested.store(false);
-            if (!selectedMoveTimeMs) {
-                if (const std::optional<int> clockMs = clockTimeFromGo(line)) {
-                    selectedMoveTimeMs = moveTimeForClock(*clockMs);
-                }
-            }
             const Board searchBoard = board;
             const std::string searchPosition = position;
-            const int moveTimeMs =
-                selectedMoveTimeMs.value_or(kDefaultMoveTimeMs);
             searchThread = std::thread(
-                [&stockfish, searchBoard, searchPosition, moveTimeMs]() {
+                [&stockfish, searchBoard, searchPosition]() {
                     try {
-                        stockfish.analyze(searchBoard, searchPosition,
-                                          moveTimeMs);
+                        stockfish.analyze(searchBoard, searchPosition);
                     } catch (const std::exception& error) {
                         std::cerr << "Stockfish search failed: " << error.what()
                                   << '\n';
@@ -831,7 +790,6 @@ void runUci(StockfishProcess& stockfish) {
             } else if (command == "ucinewgame") {
                 board = startingPosition();
                 position = "position startpos";
-                selectedMoveTimeMs.reset();
                 stockfish.newGame();
             } else if (command == "position") {
                 try {

@@ -2,11 +2,8 @@
 
 A deliberately bad-move UCI engine written in C++. It asks Stockfish to score
 every legal move, then plays the move with the lowest evaluation from its own
-side's perspective. Its Stockfish search budget is 200 ms per move in 1-minute
-games, 1 second in 3-minute games, 2 seconds in 5-minute games, and 5 seconds
-in 10-minute games. The game length is detected from the clock values in the
-first UCI `go` command for each game. If no clock values are provided, it uses
-the 200 ms default. Use the official
+side's perspective, with a 300 ms Stockfish search budget per move for every
+game length. Use the official
 [`lichess-bot`](https://github.com/lichess-bot-devs/lichess-bot) client to
 connect it to Lichess.
 
