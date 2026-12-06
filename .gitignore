@@ -37,6 +37,7 @@
 *.exe
 *.out
 *.app
+/worst_engine
 
 # Build directories
 [Bb]uild/
